@@ -1,0 +1,28 @@
+# Jav-Email
+
+Part of **Jav** ("YOU-DEVICE"). The owner's email for every brain: a proxy device (platform `email`) with the `email`
+capability. Architecture: `../CLAUDE.md`. Protocol: **PROTOCOL.md**.
+
+## Layout
+```
+service/src/main/kotlin/jav/email/
+  Imap.kt             IMAP4rev1 client on JDK TLS sockets (LOGIN / AUTHENTICATE PLAIN, literals, FETCH parser, modified UTF-7)
+  Smtp.kt             SMTP: 465 = TLS, else STARTTLS (required), AUTH PLAIN / LOGIN, dot-stuffing
+  Mime.kt             headers + encoded words, multipart, base64 / quoted-printable, charsets, HTML → text; builds plain mail
+  Accounts.kt         email-accounts.conf (one [section] per account, `default =`), Providers (servers by domain)
+  EmailCapability.kt  the actions
+  Main.kt             CLI: --dir, --proxy, --listen, --name, --check, --pairing, --debug-ui (DcmDebugScreen), --render-png
+```
+A `DcmEngine` from `../Jav-DCM` (includeBuild). Build and test in a scratch copy with Jav-DCM next to it (a build here
+rebuilds Jav-DCM's jars, which a running Javy may load).
+
+## Decisions (owner)
+- "IMAP, password auth, app passwords, no OAuth". No mail library (nothing was in the Gradle cache and installs need
+  the owner's OK): IMAP, SMTP and MIME are written here.
+- Several accounts; every action covers all of them unless one is named ("check my gmail"); viewemails merges them,
+  newest first. A default account (`default =`) is where mail is sent from.
+- email.send / email.reply are off by default (Jav-DCM `Levels.DEFAULTS`); they also need `_confirmed`, which the brain
+  adds once the owner pressed Send on their screen ("always confirm before sending on the client side").
+- Every sent email ends with "\n\nEmail send with Jav Assistant" (the owner's words, kept as written).
+- email.send to a contact's name: the brain looks the address up (contacts.viewcontacts on every device that has it).
+- email.conf, email-accounts.conf (passwords, mode 600) and *.p12 are private: gitignored. Never commit them.

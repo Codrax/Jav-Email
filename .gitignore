@@ -1,0 +1,25 @@
+.gradle/
+build/
+.kotlin/
+.idea/
+*.iml
+local.properties
+.DS_Store
+# Identity (uuid + pairing key, TLS key) and the owner's accounts with their passwords: private, never commit.
+email.conf
+email-accounts.conf
+*.p12
+
+# Logs and temp data (never committed)
+*.log
+hs_err_pid*.log
+replay_pid*.log
+*.part
+*.tmp
+*.temp
+*.swp
+*~
+tmp/
+temp/
+.cache/
+cache/
