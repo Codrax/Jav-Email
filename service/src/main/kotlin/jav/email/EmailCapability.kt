@@ -82,6 +82,23 @@ class EmailCapability(private val accounts: Accounts, private val log: (String) 
     private fun select(imap: Imap, folder: String, write: Boolean) =
         imap.command(if (write) "SELECT" else "EXAMINE", Arg.Raw(Imap.quoted(Imap.encodeFolder(folder)) ?: "\"${Imap.encodeFolder(folder)}\""))
 
+    /**
+     * The owner's words as IMAP search keys, the forgiving way (owner: "and and & are the same thing, spaces don't matter,
+     * uppercase does not matter, symbols can usually be ignored"): one key per word, so their order and what's between them
+     * don't matter (IMAP SEARCH ignores case itself); symbols and "&" / "and" are dropped, one-letter words too when there
+     * are others; a word with accents also matches without them ("Ștefan" or "Stefan"). Spaces inside a word ("whats app"
+     * for "WhatsApp") can't be bridged here: the server does the matching.
+     */
+    private fun wordKeys(key: String, q: String): List<Arg> {
+        val all = q.lowercase().split(Regex("[^\\p{L}\\p{N}]+")).filter { it.isNotEmpty() && it != "and" }
+        val words = all.filter { it.length > 1 }.ifEmpty { all }.distinct()
+        return words.flatMap { w ->
+            val plain = jav.dcm.SearchText.key(w)
+            if (plain.isEmpty() || plain == w) listOf(Arg.Raw(key), Arg.Str(w))
+            else listOf(Arg.Raw("OR"), Arg.Raw(key), Arg.Str(w), Arg.Raw(key), Arg.Str(plain))
+        }
+    }
+
     private fun search(imap: Imap, criteria: List<Arg>): List<Long> {
         val utf8 = criteria.any { it is Arg.Str && Imap.quoted(it.s) == null }
         val args = (if (utf8) listOf(Arg.Raw("CHARSET UTF-8")) else emptyList()) + criteria.ifEmpty { listOf(Arg.Raw("ALL")) }
@@ -207,8 +224,8 @@ class EmailCapability(private val accounts: Accounts, private val log: (String) 
         "viewemails" to act { a ->
             val limit = a.intOr("limit", 10).coerceIn(1, 50)
             val criteria = buildList {
-                given(a, "from")?.let { add(Arg.Raw("FROM")); add(Arg.Str(it)) }
-                given(a, "search")?.let { add(Arg.Raw("TEXT")); add(Arg.Str(it)) }
+                given(a, "from")?.let { addAll(wordKeys("FROM", it)) }
+                given(a, "search")?.let { addAll(wordKeys("TEXT", it)) }
                 day(given(a, "since"))?.let { add(Arg.Raw("SINCE ${it.format(IMAP_DAY)}")) }
                 day(given(a, "until"))?.let { add(Arg.Raw("BEFORE ${it.plusDays(1).format(IMAP_DAY)}")) }
                 if (a.strOrNull("unread")?.trim()?.lowercase() == "true") add(Arg.Raw("UNSEEN"))
