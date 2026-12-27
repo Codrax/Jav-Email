@@ -23,7 +23,8 @@ rebuilds Jav-DCM's jars, which a running Javy may load).
   newest first. A default account (`default =`) is where mail is sent from.
 - email.send / email.reply are off by default (Jav-DCM `Levels.DEFAULTS`); their level decides (owner): Ask = the brain's
   popup with the draft, Enable = sent at once. (They used to need `_confirmed` whatever the level.)
-- Every sent email ends with "\n\nEmail send with Jav Assistant" (the owner's words, kept as written).
+- Every sent email ends with "Email sent by <assistant name>,\nGet your own Jav Assistant from https://go.codrutsoft.com/jav"
+  (owner, 2026-12-27; the brain passes `assistant` = its name with send / reply, "Jav" when none).
 - email.send to a contact's name: the brain looks the address up (contacts.viewcontacts on every device that has it).
 - email.conf, email-accounts.conf (passwords, mode 600) and *.p12 are private: gitignored. Never commit them.
 - **Notifications** (owner: "push to the notification stack when something new happens … pick how often to check and

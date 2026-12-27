@@ -44,10 +44,10 @@ Content-Type: text/html
     }
 
     @Test fun builtMailRoundTrips() {
-        val b = Mime.build("Codrut", "me@example.org", listOf("ana@example.org"), emptyList(), "Ziua de mâine", "Ne vedem mâine la 5.\n.dot line" + EmailCapability.FOOTER)
+        val b = Mime.build("Codrut", "me@example.org", listOf("ana@example.org"), emptyList(), "Ziua de mâine", "Ne vedem mâine la 5.\n.dot line" + EmailCapability.footer(null))
         val m = Mime.parse(b)
         assertEquals("Ziua de mâine", m.headers["subject"])
-        assertTrue(m.text.endsWith("Email send with Jav Assistant"), m.text)
+        assertTrue(m.text.endsWith("Email sent by Jav,\nGet your own Jav Assistant from https://go.codrutsoft.com/jav"), m.text)
         assertTrue(m.text.startsWith("Ne vedem mâine la 5."))
     }
 

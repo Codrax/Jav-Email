@@ -36,14 +36,15 @@ data class Mail(val account: String, val folder: String, val uid: Long, val from
  *   attachments {email, account?} (name, type, size) · saveattachments {email, name?, account?} (the files, base64) ·
  *   send {to, subject, text, from?, files?} · reply {email, text, all?, account?, files?} (files: [{name, base64}])
  * send / reply are off by default; their level decides (owner: "since ask can be defined server side, no need to confirm
- * actions for send on the client"): Ask = "CONFIRM: …" and the brain's popup, Enable = sent at once. Every sent email ends with [FOOTER] (owner).
+ * actions for send on the client"): Ask = "CONFIRM: …" and the brain's popup, Enable = sent at once. Every sent email ends with [footer] (owner).
  */
 class EmailCapability(private val accounts: Accounts, private val log: (String) -> Unit = {}) :
     Capability("email", "Email", "Read, search, archive and send the owner's email (IMAP / SMTP)") {
 
     companion object {
         /** Owner: "It should always add at the bottom" (their words). */
-        const val FOOTER = "\n\nEmail send with Jav Assistant"
+        /** Owner: "Email sent by [assistant name],\nGet your own Jav Assistant from https://go.codrutsoft.com/jav". */
+        fun footer(assistant: String?) = "\n\nEmail sent by ${assistant?.trim()?.takeIf { it.isNotEmpty() }?.take(40) ?: "Jav"},\nGet your own Jav Assistant from https://go.codrutsoft.com/jav"
         /** Attachments in or out of one action, together (base64 on the link: a third more). */
         const val MAX_FILES = 20 shl 20
         private val ID = Regex("""^([a-z0-9_.\-]+):(?:(.+):)?(\d+)$""", RegexOption.IGNORE_CASE)
@@ -303,7 +304,7 @@ class EmailCapability(private val accounts: Accounts, private val log: (String) 
             val text = a.str("text").trim().ifEmpty { throw ActionException("the email is empty") }
             val subject = a.strOrNull("subject")?.trim().orEmpty()
             val files = files(a)
-            withContext(Dispatchers.IO) { sendMail(acc, to, emptyList(), subject, text + FOOTER, files = files) }
+            withContext(Dispatchers.IO) { sendMail(acc, to, emptyList(), subject, text + footer(a.strOrNull("assistant")), files = files) }
             log("sent \"$subject\" from ${acc.id} to ${to.joinToString()}" + if (files.isEmpty()) "" else " with ${files.size} attachments")
             result("sent" to true, "from" to acc.address, "to" to to, "subject" to subject, "attached" to files.map { it.first }.ifEmpty { null })
         },
@@ -322,7 +323,7 @@ class EmailCapability(private val accounts: Accounts, private val log: (String) 
             val subject = if (m.subject.lowercase().startsWith("re:")) m.subject else "Re: ${m.subject}"
             val quote = original.lines().take(80).joinToString("\n") { "> $it" }
             val when_ = m.date?.withZoneSameInstant(ZoneId.systemDefault())?.format(SHOWN) ?: ""
-            val body = text + FOOTER + "\n\nOn $when_, ${Mime.who(m.from)} wrote:\n$quote"
+            val body = text + footer(a.strOrNull("assistant")) + "\n\nOn $when_, ${Mime.who(m.from)} wrote:\n$quote"
             withContext(Dispatchers.IO) {
                 sendMail(acc, to, cc, subject, body, m.messageId, listOfNotNull(m.references, m.messageId).joinToString(" ").ifEmpty { null }, files(a))
                 runCatching { session(acc) { imap -> select(imap, m.folder, true); imap.command("UID STORE", Arg.Raw(m.uid.toString()), Arg.Raw("+FLAGS.SILENT (\\Answered)")) } }

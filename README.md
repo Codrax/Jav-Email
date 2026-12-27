@@ -9,7 +9,7 @@ the one about the invoice", "archive it", "mark everything as read", "email Ana 
 - **Several accounts.** Every action covers all of them unless you name one ("check my gmail"); mail is sent from the
   default account unless you name another.
 - **Sending is off by default.** At Ask, Jav shows the draft on your screen with Send / Don't send first; at Enable it sends at once.
-  Every email Jav sends ends with "Email send with Jav Assistant".
+  Every email Jav sends ends with "Email sent by <your assistant's name>, Get your own Jav Assistant from https://go.codrutsoft.com/jav".
 
 ## Setup
 ```bash

@@ -18,5 +18,6 @@ email-accounts.conf, its address or a part of either; empty = every account. Ema
 | `email.reply` | `email, text, all?` ("true" = everyone), `account?`, `files?` | `sent, from, to, subject` — **off by default**; Re:, In-Reply-To / References, the original quoted |
 
 send and reply follow their level: at Ask they answer "CONFIRM: …" until sent again with `_confirmed: true` (the owner's Send on screen); every sent
-email gets "\n\nEmail send with Jav Assistant" at the bottom of what Jav wrote. Non-Gmail accounts also get a copy in
+email gets "Email sent by <assistant>,\nGet your own Jav Assistant from https://go.codrutsoft.com/jav" at the bottom of what Jav wrote
+(`assistant`: the name the brain sends, else "Jav"). Non-Gmail accounts also get a copy in
 their Sent folder.
