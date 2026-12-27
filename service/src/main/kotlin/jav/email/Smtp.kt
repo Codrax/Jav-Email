@@ -17,9 +17,14 @@ class SmtpException(message: String) : IOException(message)
  * AUTH PLAIN, else LOGIN. [tls]: the socket factory (tests pass their own).
  */
 object Smtp {
+    /** Signs in and out again: the startup check (owner: see each account's login). */
+    fun login(host: String, port: Int, user: String, password: String, timeoutMs: Int = 20_000) =
+        send(host, port, user, password, "", emptyList(), ByteArray(0), timeoutMs, loginOnly = true)
+
     fun send(host: String, port: Int, user: String, password: String, from: String, to: List<String>, message: ByteArray,
-             timeoutMs: Int = 30_000, implicitTls: Boolean = port == 465, tls: SSLSocketFactory = SSLSocketFactory.getDefault() as SSLSocketFactory) {
-        require(to.isNotEmpty()) { "no one to send to" }
+             timeoutMs: Int = 30_000, implicitTls: Boolean = port == 465, tls: SSLSocketFactory = SSLSocketFactory.getDefault() as SSLSocketFactory,
+             loginOnly: Boolean = false) {
+        require(loginOnly || to.isNotEmpty()) { "no one to send to" }
         val plain = Socket().apply { soTimeout = timeoutMs; connect(InetSocketAddress(host, port), timeoutMs) }
         var sock: Socket = if (implicitTls) (tls.createSocket(plain, host, port, true) as SSLSocket).also { it.startHandshake() } else plain
         var r = BufferedReader(InputStreamReader(sock.getInputStream(), Charsets.UTF_8))
@@ -57,6 +62,7 @@ object Smtp {
                 cmd(Base64.getEncoder().encodeToString(user.toByteArray()), 334, "login")
                 cmd(Base64.getEncoder().encodeToString(password.toByteArray()), 235, "login")
             }
+            if (loginOnly) { runCatching { cmd("QUIT", 221) }; return }
             cmd("MAIL FROM:<$from>", 250)
             for (t in to) cmd("RCPT TO:<$t>", 250)
             cmd("DATA", 354)

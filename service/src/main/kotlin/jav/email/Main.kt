@@ -75,13 +75,16 @@ fun main(args: Array<String>) {
         engine.log(LogLevel.INFO, "First start: made a new identity in $confFile")
         println("\nAdd this to the proxy's device list (cap.conf), or paste it in Javy's Settings → Proxy → Manage clients:\n\n" + config.proxyEntry())
     }
-    engine.log(LogLevel.INFO, "Accounts in ${accounts.file}: ${accounts.all.joinToString { it.id }.ifEmpty { "none yet" }}")
 
     CoroutineScope(Dispatchers.Default).launch {
         engine.logEvents.collect { e -> if (e.level != LogLevel.DEBUG || "verbose" in opts) println("${LocalTime.now().toString().take(12)} ${e.level.name.padEnd(5)} ${e.message}") }
     }
     engine.start()
     Runtime.getRuntime().addShutdownHook(Thread { engine.close() })
+    // Every account's sign-in, in the background (the link to the proxy doesn't wait for slow mail servers).
+    kotlin.concurrent.thread(isDaemon = true, name = "email-signin") {
+        signInAll(accounts) { line -> engine.log(if ("FAILED" in line) LogLevel.WARN else LogLevel.INFO, line) }
+    }
 
     opts["render-png"]?.let { out ->
         Thread.sleep(3_000)
@@ -98,20 +101,39 @@ fun main(args: Array<String>) {
     } else Thread.currentThread().join()
 }
 
-/** --check: every account's login, folders and unread count, so a wrong password shows before Jav needs it. */
-private fun check(accounts: Accounts) {
-    if (accounts.all.isEmpty()) { println("No accounts yet: add one to ${accounts.file}"); return }
-    for (a in accounts.all) {
-        print("${a.id} (${a.address}, ${a.imapHost}:${a.imapPort}): ")
-        try {
-            Imap.connect(a.imapHost, a.imapPort).use { imap ->
-                imap.login(a.user, a.password)
-                val st = imap.command("STATUS", Imap.Arg.Raw("INBOX"), Imap.Arg.Raw("(MESSAGES UNSEEN)")).untagged.firstOrNull()
-                println("ok · INBOX ${(st?.getOrNull(2) as? List<*>)?.joinToString(" ")}")
-            }
-        } catch (e: Exception) { println("FAILED: ${e.message}") }
-    }
+/** One account's sign-in, reading (IMAP) and sending (SMTP): "ok · INBOX 1234 messages, 5 unread", else what failed. */
+internal fun signIn(a: Account): Pair<Boolean, String> {
+    val read = try {
+        Imap.connect(a.imapHost, a.imapPort).use { imap ->
+            imap.login(a.user, a.password)
+            val st = imap.command("STATUS", Imap.Arg.Raw("INBOX"), Imap.Arg.Raw("(MESSAGES UNSEEN)")).untagged.firstOrNull()
+            val f = (st?.getOrNull(2) as? List<*>)?.map { it.toString() }.orEmpty()
+            val n = f.indexOf("MESSAGES").takeIf { it >= 0 }?.let { f.getOrNull(it + 1) }
+            val u = f.indexOf("UNSEEN").takeIf { it >= 0 }?.let { f.getOrNull(it + 1) }
+            "reading ok (INBOX: ${n ?: "?"} messages, ${u ?: "?"} unread)"
+        }
+    } catch (e: Exception) { return false to "reading FAILED (${a.imapHost}:${a.imapPort}): ${e.message ?: e.javaClass.simpleName}" }
+    val send = try { Smtp.login(a.smtpHost, a.smtpPort, a.user, a.password); "sending ok" }
+        catch (e: Exception) { return false to "$read · sending FAILED (${a.smtpHost}:${a.smtpPort}): ${e.message ?: e.javaClass.simpleName}" }
+    return true to "$read · $send"
 }
+
+/** The account list, then each one's sign-in (owner: "a login process for each account to know if it succeeded"). */
+internal fun signInAll(accounts: Accounts, out: (String) -> Unit) {
+    if (accounts.all.isEmpty()) { out("No accounts yet: add one to ${accounts.file}"); return }
+    out("Accounts (${accounts.all.size}): " + accounts.all.joinToString { "${it.id} <${it.address}>" + if (it.id == accounts.default?.id) " (default)" else "" })
+    var ok = 0
+    for (a in accounts.all) {
+        out("${a.id}: signing in as ${a.user}…")
+        val (good, what) = signIn(a)
+        if (good) ok++
+        out("${a.id}: ${if (good) "signed in · " else ""}$what")
+    }
+    out("Signed in: $ok of ${accounts.all.size}" + if (ok < accounts.all.size) " (fix the others in ${accounts.file.name}, then restart)" else "")
+}
+
+/** --check: the same, then exit, so a wrong password shows before Jav needs it. */
+private fun check(accounts: Accounts) = signInAll(accounts) { println(it) }
 
 private fun parseArgs(args: Array<String>): Map<String, String> {
     val flags = setOf("debug-ui", "help", "update", "version", "pairing", "verbose", "check")
