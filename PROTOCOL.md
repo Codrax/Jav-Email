@@ -9,11 +9,13 @@ email-accounts.conf, its address or a part of either; empty = every account. Ema
 |---|---|---|
 | `email.viewaccounts` | – | `accounts: [{name, address, default?, unread?, problem?}]`, `problems?` (bad lines in the file) |
 | `email.viewemails` | `account?, search? (subject / text), from? (name or address), since?, until? (YYYY-MM-DD, today, yesterday), unread? ("true"), folder? (inbox, sent, archive, trash, spam, a name), limit? (10)` | `emails: [{id, from, subject, date, account, unread?, folder?}]` newest first, every account merged; `matching`, `failed?` |
-| `email.read` | `email` (an id, or words of the subject / sender: the newest match in the inbox), `account?` | `email: {id, from, to, cc?, subject, date, account, text (≤ 6000), attachments?}`; marks it read |
+| `email.read` | `email` (an id, or words of the subject / sender: the newest match in the inbox), `account?` | `email: {id, from, to, cc?, subject, date, account, text (≤ 6000), attachmentCount?, attachments?: [{name, type, size}]}`; marks it read |
+| `email.attachments` | `email`, `account?` | `{id, email (subject), count, attachments: [{name, type, size}]}` |
+| `email.saveattachments` | `email`, `name?` (one of them; empty / "all" = all), `account?` | `{email, files: [{name, type, size, base64}]}` (≤ 20 MB together); the brain writes them on the owner's device |
 | `email.markallasread` | `account?` | `marked: {account: count}` (inbox) |
 | `email.archive` | `email, account?` | `archived, from, account, to` (Gmail: All Mail; else the \Archive folder, else "Archive", made if missing) |
-| `email.send` | `to` (addresses, comma-separated), `subject, text, from?` (an account; else the default) | `sent, from, to, subject` — **off by default** |
-| `email.reply` | `email, text, all?` ("true" = everyone), `account?` | `sent, from, to, subject` — **off by default**; Re:, In-Reply-To / References, the original quoted |
+| `email.send` | `to` (addresses, comma-separated), `subject, text, from?` (an account; else the default), `files?` ([{name, base64}], ≤ 20 MB) | `sent, from, to, subject, attached?` — **off by default** |
+| `email.reply` | `email, text, all?` ("true" = everyone), `account?`, `files?` | `sent, from, to, subject` — **off by default**; Re:, In-Reply-To / References, the original quoted |
 
 send and reply need `_confirmed: true`, which the brain adds after the owner pressed Send on their screen; every sent
 email gets "\n\nEmail send with Jav Assistant" at the bottom of what Jav wrote. Non-Gmail accounts also get a copy in
