@@ -21,8 +21,8 @@ rebuilds Jav-DCM's jars, which a running Javy may load).
   the owner's OK): IMAP, SMTP and MIME are written here.
 - Several accounts; every action covers all of them unless one is named ("check my gmail"); viewemails merges them,
   newest first. A default account (`default =`) is where mail is sent from.
-- email.send / email.reply are off by default (Jav-DCM `Levels.DEFAULTS`); they also need `_confirmed`, which the brain
-  adds once the owner pressed Send on their screen ("always confirm before sending on the client side").
+- email.send / email.reply are off by default (Jav-DCM `Levels.DEFAULTS`); their level decides (owner): Ask = the brain's
+  popup with the draft, Enable = sent at once. (They used to need `_confirmed` whatever the level.)
 - Every sent email ends with "\n\nEmail send with Jav Assistant" (the owner's words, kept as written).
 - email.send to a contact's name: the brain looks the address up (contacts.viewcontacts on every device that has it).
 - email.conf, email-accounts.conf (passwords, mode 600) and *.p12 are private: gitignored. Never commit them.

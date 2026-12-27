@@ -35,8 +35,8 @@ data class Mail(val account: String, val folder: String, val uid: Long, val from
  *   accounts as one) · read {email, account?} · markallasread {account?} · archive {email, account?} ·
  *   attachments {email, account?} (name, type, size) · saveattachments {email, name?, account?} (the files, base64) ·
  *   send {to, subject, text, from?, files?} · reply {email, text, all?, account?, files?} (files: [{name, base64}])
- * send / reply are off by default (DCM levels) and only go out with the brain's `_confirmed` (the owner said Send on
- * their screen). Every sent email ends with [FOOTER] (owner).
+ * send / reply are off by default; their level decides (owner: "since ask can be defined server side, no need to confirm
+ * actions for send on the client"): Ask = "CONFIRM: …" and the brain's popup, Enable = sent at once. Every sent email ends with [FOOTER] (owner).
  */
 class EmailCapability(private val accounts: Accounts, private val log: (String) -> Unit = {}) :
     Capability("email", "Email", "Read, search, archive and send the owner's email (IMAP / SMTP)") {
@@ -280,7 +280,6 @@ class EmailCapability(private val accounts: Accounts, private val log: (String) 
             result("archived" to m.subject, "from" to Mime.who(m.from), "account" to acc.id, "to" to to)
         },
         "send" to act { a ->
-            if (a["_confirmed"] != JsonPrimitive(true)) throw ActionException("sending needs the owner's OK on a screen (Jav asks first)")
             val acc = accounts.sender(given(a, "from"))
             val to = recipients(a.str("to"))
             if (to.isEmpty()) throw ActionException("to whom?")
@@ -292,7 +291,6 @@ class EmailCapability(private val accounts: Accounts, private val log: (String) 
             result("sent" to true, "from" to acc.address, "to" to to, "subject" to subject, "attached" to files.map { it.first }.ifEmpty { null })
         },
         "reply" to act { a ->
-            if (a["_confirmed"] != JsonPrimitive(true)) throw ActionException("sending needs the owner's OK on a screen (Jav asks first)")
             val text = a.str("text").trim().ifEmpty { throw ActionException("the reply is empty") }
             val (acc, m) = find(a)
             val all = a.strOrNull("all")?.trim()?.lowercase() == "true"

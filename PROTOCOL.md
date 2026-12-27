@@ -17,6 +17,6 @@ email-accounts.conf, its address or a part of either; empty = every account. Ema
 | `email.send` | `to` (addresses, comma-separated), `subject, text, from?` (an account; else the default), `files?` ([{name, base64}], ≤ 20 MB) | `sent, from, to, subject, attached?` — **off by default** |
 | `email.reply` | `email, text, all?` ("true" = everyone), `account?`, `files?` | `sent, from, to, subject` — **off by default**; Re:, In-Reply-To / References, the original quoted |
 
-send and reply need `_confirmed: true`, which the brain adds after the owner pressed Send on their screen; every sent
+send and reply follow their level: at Ask they answer "CONFIRM: …" until sent again with `_confirmed: true` (the owner's Send on screen); every sent
 email gets "\n\nEmail send with Jav Assistant" at the bottom of what Jav wrote. Non-Gmail accounts also get a copy in
 their Sent folder.

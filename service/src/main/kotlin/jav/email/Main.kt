@@ -20,8 +20,8 @@ import kotlin.system.exitProcess
 private const val USAGE = """
 Jav email: the owner's email accounts (IMAP + SMTP, passwords / app passwords), for every brain.
 It links to the proxy (CAP) like a device and offers the "email" capability: view accounts and emails, read, mark all
-as read, archive; send and reply (off until switched on in email.conf's [levels], and always confirmed on the owner's
-screen by Jav first).
+as read, archive; send and reply (off until switched on in email.conf's [levels]: ask = confirmed on the owner's screen by
+Jav first, on = sent at once).
 
   --dir <folder>          where email.conf (+ its TLS identity) and email-accounts.conf (the accounts, hand-edited) live
                           (default: the current folder)
