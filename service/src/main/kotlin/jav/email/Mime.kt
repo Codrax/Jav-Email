@@ -13,7 +13,9 @@ import java.util.Locale
  */
 object Mime {
     class Part(val headers: Map<String, String>, val body: ByteArray)
-    class Message(val headers: Map<String, String>, val text: String, val attachments: List<String>)
+    class Message(val headers: Map<String, String>, val text: String, val attachments: List<Attachment>)
+    /** An attached file: its name (or its type when it has none), MIME type and the decoded bytes. */
+    class Attachment(val name: String, val type: String, val data: ByteArray)
 
     /** Header block → lower-case name → value (unfolded, encoded words decoded). The first of each name wins. */
     fun headers(raw: String): Map<String, String> {
@@ -110,7 +112,7 @@ object Mime {
     fun parse(raw: ByteArray): Message {
         val top = split(raw)
         var plain: String? = null; var html: String? = null
-        val attachments = mutableListOf<String>()
+        val attachments = mutableListOf<Attachment>()
         fun walk(p: Part, depth: Int) {
             val (type, ps) = params(p.headers["content-type"])
             val disp = params(p.headers["content-disposition"])
@@ -121,7 +123,7 @@ object Mime {
                     parts(p.body, b).forEach { walk(split(it), depth + 1) }
                 }
                 type == "message/rfc822" && depth < 12 -> walk(split(decoded(p)), depth + 1)
-                disp.first == "attachment" || (name != null && !type.startsWith("text/")) -> attachments += name ?: type
+                disp.first == "attachment" || (name != null && !type.startsWith("text/")) -> attachments += Attachment(name?.let(::decodeWords) ?: "attachment ${attachments.size + 1}", type, decoded(p))
                 type == "text/plain" && plain == null -> plain = String(decoded(p), charset(ps["charset"]))
                 type == "text/html" && html == null -> html = String(decoded(p), charset(ps["charset"]))
             }
@@ -200,7 +202,8 @@ object Mime {
 
     /** A plain-text email ready for SMTP (CRLF, dot-stuffing is the sender's job). */
     fun build(fromName: String, from: String, to: List<String>, cc: List<String>, subject: String, text: String,
-              inReplyTo: String? = null, references: String? = null, domain: String = from.substringAfter('@')): ByteArray {
+              inReplyTo: String? = null, references: String? = null, domain: String = from.substringAfter('@'),
+              files: List<Pair<String, ByteArray>> = emptyList()): ByteArray {
         val id = "<${java.util.UUID.randomUUID()}@$domain>"
         val h = buildString {
             append("From: ").append(addr(fromName, from)).append("\r\n")
@@ -211,10 +214,24 @@ object Mime {
             append("Message-ID: ").append(id).append("\r\n")
             inReplyTo?.let { append("In-Reply-To: ").append(it).append("\r\n") }
             references?.let { append("References: ").append(it).append("\r\n") }
-            append("MIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: quoted-printable\r\n")
-            append("User-Agent: Jav Assistant\r\n\r\n")
+            append("MIME-Version: 1.0\r\n")
+            append("User-Agent: Jav Assistant\r\n")
         }
-        return (h + qpEncode(text)).toByteArray(Charsets.US_ASCII)
+        val plain = "Content-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\n" + qpEncode(text)
+        if (files.isEmpty()) return (h + plain).toByteArray(Charsets.US_ASCII)
+        // Attachments (owner: "attach 'file' to the email I am sending"): multipart/mixed, each file base64.
+        val b = "jav-" + java.util.UUID.randomUUID().toString().replace("-", "")
+        val body = StringBuilder(h).append("Content-Type: multipart/mixed; boundary=\"$b\"\r\n\r\n")
+        body.append("--$b\r\n").append(plain).append("\r\n")
+        for ((name, data) in files) {
+            val type = java.net.URLConnection.guessContentTypeFromName(name) ?: "application/octet-stream"
+            val n = word(name).replace("\"", "")
+            body.append("--$b\r\nContent-Type: $type; name=\"$n\"\r\nContent-Disposition: attachment; filename=\"$n\"\r\n")
+                .append("Content-Transfer-Encoding: base64\r\n\r\n")
+                .append(Base64.getMimeEncoder(76, "\r\n".toByteArray()).encodeToString(data)).append("\r\n")
+        }
+        body.append("--$b--\r\n")
+        return body.toString().toByteArray(Charsets.US_ASCII)
     }
 
     /** "Thu, 24 Dec 2026 14:03:00 +0200" (comments and one-digit days allowed) → time, else null. */

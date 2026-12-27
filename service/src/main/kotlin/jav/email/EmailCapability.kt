@@ -33,7 +33,8 @@ data class Mail(val account: String, val folder: String, val uid: Long, val from
  * unless one is named):
  *   viewaccounts · viewemails {account?, search?, from?, since?, until?, unread?, folder?, limit?} (newest first, all
  *   accounts as one) · read {email, account?} · markallasread {account?} · archive {email, account?} ·
- *   send {to, subject, text, from?} · reply {email, text, all?, account?}
+ *   attachments {email, account?} (name, type, size) · saveattachments {email, name?, account?} (the files, base64) ·
+ *   send {to, subject, text, from?, files?} · reply {email, text, all?, account?, files?} (files: [{name, base64}])
  * send / reply are off by default (DCM levels) and only go out with the brain's `_confirmed` (the owner said Send on
  * their screen). Every sent email ends with [FOOTER] (owner).
  */
@@ -43,6 +44,8 @@ class EmailCapability(private val accounts: Accounts, private val log: (String) 
     companion object {
         /** Owner: "It should always add at the bottom" (their words). */
         const val FOOTER = "\n\nEmail send with Jav Assistant"
+        /** Attachments in or out of one action, together (base64 on the link: a third more). */
+        const val MAX_FILES = 20 shl 20
         private val ID = Regex("""^([a-z0-9_.\-]+):(?:(.+):)?(\d+)$""", RegexOption.IGNORE_CASE)
         private val IMAP_DAY = DateTimeFormatter.ofPattern("d-MMM-yyyy", Locale.ENGLISH)
         private val SHOWN = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
@@ -150,8 +153,28 @@ class EmailCapability(private val accounts: Accounts, private val log: (String) 
         }
     }
 
-    private fun sendMail(acc: Account, to: List<String>, cc: List<String>, subject: String, body: String, inReplyTo: String? = null, refs: String? = null) {
-        val msg = Mime.build(acc.name, acc.address, to, cc, subject, body, inReplyTo, refs)
+    private fun Mime.Attachment.info() = mapOf("name" to name, "type" to type, "size" to sizeText(data.size))
+    private fun sizeText(n: Int) = when { n < 1024 -> "$n B"; n < 1 shl 20 -> "${n / 1024} KB"; else -> "%.1f MB".format(Locale.ENGLISH, n / 1048576.0) }
+
+    /** The whole message, parsed (text and attachments). */
+    private suspend fun whole(acc: Account, m: Mail, markSeen: Boolean): Mime.Message = withContext(Dispatchers.IO) { session(acc) { imap ->
+        select(imap, m.folder, markSeen)
+        val raw = fetchItems(imap.command("UID FETCH", Arg.Raw(m.uid.toString()), Arg.Raw("(BODY.PEEK[])")).untagged)
+            .firstOrNull()?.entries?.firstOrNull { it.key.startsWith("BODY[") }?.value as? ByteArray ?: throw ActionException("the email is gone")
+        if (markSeen) imap.command("UID STORE", Arg.Raw(m.uid.toString()), Arg.Raw("+FLAGS.SILENT (\\Seen)"))
+        Mime.parse(raw)
+    } }
+
+    /** `files: [{name, base64}]` (the brain reads them from the owner's device). */
+    private fun files(a: JsonObject): List<Pair<String, ByteArray>> = ((a["files"] as? kotlinx.serialization.json.JsonArray) ?: return emptyList()).map { e ->
+        val o = e as? JsonObject ?: throw ActionException("files: {name, base64} each")
+        val name = (o["name"] as? JsonPrimitive)?.content?.substringAfterLast('/')?.ifBlank { null } ?: throw ActionException("a file without a name")
+        name to runCatching { java.util.Base64.getDecoder().decode((o["base64"] as JsonPrimitive).content) }.getOrElse { throw ActionException("$name: not base64") }
+    }.also { if (it.sumOf { f -> f.second.size } > MAX_FILES) throw ActionException("the attachments are over ${MAX_FILES shr 20} MB together") }
+
+    private fun sendMail(acc: Account, to: List<String>, cc: List<String>, subject: String, body: String, inReplyTo: String? = null, refs: String? = null,
+                         files: List<Pair<String, ByteArray>> = emptyList()) {
+        val msg = Mime.build(acc.name, acc.address, to, cc, subject, body, inReplyTo, refs, files = files)
         val rcpt = (to + cc).map { Mime.addresses(it).firstOrNull()?.second ?: it }
         try { Smtp.send(acc.smtpHost, acc.smtpPort, acc.user, acc.password, acc.address, rcpt, msg) }
         catch (e: Exception) { throw ActionException("${acc.id}: not sent: ${e.message}") }
@@ -207,15 +230,26 @@ class EmailCapability(private val accounts: Accounts, private val log: (String) 
         },
         "read" to act { a ->
             val (acc, m) = find(a)
-            val msg = withContext(Dispatchers.IO) { session(acc) { imap ->
-                select(imap, m.folder, true)
-                val raw = fetchItems(imap.command("UID FETCH", Arg.Raw(m.uid.toString()), Arg.Raw("(BODY.PEEK[])")).untagged)
-                    .firstOrNull()?.entries?.firstOrNull { it.key.startsWith("BODY[") }?.value as? ByteArray ?: throw ActionException("the email is gone")
-                imap.command("UID STORE", Arg.Raw(m.uid.toString()), Arg.Raw("+FLAGS.SILENT (\\Seen)"))
-                Mime.parse(raw)
-            } }
+            val msg = whole(acc, m, markSeen = true)
             result("email" to m.map() - "unread" + mapOf("to" to Mime.who(m.to), "cc" to Mime.who(m.cc).ifEmpty { null },
-                "text" to msg.text.take(6000), "attachments" to msg.attachments.ifEmpty { null }))
+                "text" to msg.text.take(6000), "attachmentCount" to msg.attachments.size.takeIf { it > 0 },
+                "attachments" to msg.attachments.map { it.info() }.ifEmpty { null }))
+        },
+        // Owner: "I can ask it to tell me what the attachments are, I can ask it to save them".
+        "attachments" to act { a ->
+            val (acc, m) = find(a)
+            val files = whole(acc, m, markSeen = false).attachments
+            result("id" to m.id, "email" to m.subject, "count" to files.size, "attachments" to files.map { it.info() })
+        },
+        // The files themselves (base64): the brain writes them on the device the owner is at (~/Downloads).
+        "saveattachments" to act { a ->
+            val (acc, m) = find(a)
+            val want = a.strOrNull("name")?.trim()?.lowercase().orEmpty().takeUnless { it.isEmpty() || it == "all" }
+            val all = whole(acc, m, markSeen = false).attachments
+            if (all.isEmpty()) throw ActionException("this email has no attachments")
+            val files = if (want == null) all else all.filter { want in it.name.lowercase() }.ifEmpty { throw ActionException("no attachment called \"$want\" (it has: ${all.joinToString { it.name }})") }
+            if (files.sumOf { it.data.size } > MAX_FILES) throw ActionException("the attachments are over ${MAX_FILES shr 20} MB together: save them one at a time")
+            result("email" to m.subject, "files" to files.map { it.info() + ("base64" to java.util.Base64.getEncoder().encodeToString(it.data)) })
         },
         "markallasread" to act { a ->
             val done = coroutineScope { accounts.pick(given(a, "account")).map { acc -> async(Dispatchers.IO) {
@@ -252,9 +286,10 @@ class EmailCapability(private val accounts: Accounts, private val log: (String) 
             if (to.isEmpty()) throw ActionException("to whom?")
             val text = a.str("text").trim().ifEmpty { throw ActionException("the email is empty") }
             val subject = a.strOrNull("subject")?.trim().orEmpty()
-            withContext(Dispatchers.IO) { sendMail(acc, to, emptyList(), subject, text + FOOTER) }
-            log("sent \"$subject\" from ${acc.id} to ${to.joinToString()}")
-            result("sent" to true, "from" to acc.address, "to" to to, "subject" to subject)
+            val files = files(a)
+            withContext(Dispatchers.IO) { sendMail(acc, to, emptyList(), subject, text + FOOTER, files = files) }
+            log("sent \"$subject\" from ${acc.id} to ${to.joinToString()}" + if (files.isEmpty()) "" else " with ${files.size} attachments")
+            result("sent" to true, "from" to acc.address, "to" to to, "subject" to subject, "attached" to files.map { it.first }.ifEmpty { null })
         },
         "reply" to act { a ->
             if (a["_confirmed"] != JsonPrimitive(true)) throw ActionException("sending needs the owner's OK on a screen (Jav asks first)")
@@ -274,7 +309,7 @@ class EmailCapability(private val accounts: Accounts, private val log: (String) 
             val when_ = m.date?.withZoneSameInstant(ZoneId.systemDefault())?.format(SHOWN) ?: ""
             val body = text + FOOTER + "\n\nOn $when_, ${Mime.who(m.from)} wrote:\n$quote"
             withContext(Dispatchers.IO) {
-                sendMail(acc, to, cc, subject, body, m.messageId, listOfNotNull(m.references, m.messageId).joinToString(" ").ifEmpty { null })
+                sendMail(acc, to, cc, subject, body, m.messageId, listOfNotNull(m.references, m.messageId).joinToString(" ").ifEmpty { null }, files(a))
                 runCatching { session(acc) { imap -> select(imap, m.folder, true); imap.command("UID STORE", Arg.Raw(m.uid.toString()), Arg.Raw("+FLAGS.SILENT (\\Answered)")) } }
             }
             log("replied to ${m.id} from ${acc.id}")

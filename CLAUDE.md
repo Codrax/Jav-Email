@@ -31,3 +31,7 @@ rebuilds Jav-DCM's jars, which a running Javy may load).
   email.conf (Jav-DCM `NotifySettings`, written into the file when missing); new mail (unread in the inbox since the last look; the first look only notes what is there), every 5 min by default, pushed with `DcmEngine.notify` into the
   proxy's bucket (Jav-CAP), where the brains read them for recaps.
 
+- **Attachments** (owner: "tell me how many attached files it has … save them … attach 'file' to the email"): read gives
+  attachmentCount + name / type / size; `attachments` lists them; `saveattachments {email, name?}` returns the files as
+  base64 (the brain writes them on the owner's device); send / reply take `files: [{name, base64}]` (multipart/mixed).
+  At most 20 MB together (MAX_FILES).

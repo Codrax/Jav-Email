@@ -139,4 +139,18 @@ Content-Type: text/html
         assertEquals("mail.firma.ro" to 587, a.all[1].smtpHost to a.all[1].smtpPort)
         assertEquals(2, a.pick("").size)
     }
+
+    // Owner: "attach 'file' to the email I am sending, also if an email has attachments it should tell me".
+    @Test fun attachmentsBothWays() {
+        val pdf = ByteArray(3000) { (it % 251).toByte() }
+        val raw = Mime.build("Me", "me@example.org", listOf("ana@example.org"), emptyList(), "Report", "Here it is",
+            files = listOf("report.pdf" to pdf, "notes.txt" to "hello".toByteArray()))
+        val m = Mime.parse(raw)
+        assertEquals("Here it is", m.text)
+        assertEquals(listOf("report.pdf", "notes.txt"), m.attachments.map { it.name })
+        assertEquals("application/pdf", m.attachments[0].type)
+        assertTrue(pdf.contentEquals(m.attachments[0].data))
+        assertEquals("hello", String(m.attachments[1].data))
+        assertTrue(Mime.parse(Mime.build("Me", "me@example.org", listOf("a@b.c"), emptyList(), "x", "plain")).attachments.isEmpty())
+    }
 }
