@@ -297,6 +297,25 @@ class EmailCapability(private val accounts: Accounts, private val log: (String) 
             log("archived ${m.id} (${m.subject}) to $to")
             result("archived" to m.subject, "from" to Mime.who(m.from), "account" to acc.id, "to" to to)
         },
+        // Owner: "the ability to delete … emails, but make it no by default" (email.delete is off in Jav-DCM's Levels.DEFAULTS).
+        // Moved to the Trash (the server empties it later), so it can still be taken back there; no Trash = deleted.
+        "delete" to act { a ->
+            val (acc, m) = find(a)
+            val where = withContext(Dispatchers.IO) { session(acc) { imap ->
+                val fs = folders(imap)
+                val trash = fs.firstOrNull { "\\trash" in it.second }?.first
+                    ?: fs.firstOrNull { it.first.substringAfterLast('/').lowercase() in setOf("trash", "deleted", "deleted items", "deleted messages", "bin") }?.first
+                select(imap, m.folder, true)
+                if (trash != null && !trash.equals(m.folder, true)) { move(imap, m.uid, trash); trash }
+                else {
+                    imap.command("UID STORE", Arg.Raw(m.uid.toString()), Arg.Raw("+FLAGS.SILENT (\\Deleted)"))
+                    if ("UIDPLUS" in imap.capabilities) imap.command("UID EXPUNGE", Arg.Raw(m.uid.toString())) else imap.command("EXPUNGE")
+                    ""
+                }
+            } }
+            log("deleted ${m.id} (${m.subject})" + if (where.isNotEmpty()) " to $where" else "")
+            result("deleted" to m.subject, "from" to Mime.who(m.from), "account" to acc.id, "to" to where.ifEmpty { "gone (no Trash folder)" })
+        },
         "send" to act { a ->
             val acc = accounts.sender(given(a, "from"))
             val to = recipients(a.str("to"))
@@ -304,7 +323,7 @@ class EmailCapability(private val accounts: Accounts, private val log: (String) 
             val text = a.str("text").trim().ifEmpty { throw ActionException("the email is empty") }
             val subject = a.strOrNull("subject")?.trim().orEmpty()
             val files = files(a)
-            withContext(Dispatchers.IO) { sendMail(acc, to, emptyList(), subject, text + footer(a.strOrNull("assistant")), files = files) }
+            withContext(Dispatchers.IO) { sendMail(acc, to, emptyList(), subject, text + (if (a.strOrNull("footer") == "false") "" else footer(a.strOrNull("assistant"))), files = files) }
             log("sent \"$subject\" from ${acc.id} to ${to.joinToString()}" + if (files.isEmpty()) "" else " with ${files.size} attachments")
             result("sent" to true, "from" to acc.address, "to" to to, "subject" to subject, "attached" to files.map { it.first }.ifEmpty { null })
         },
@@ -323,7 +342,7 @@ class EmailCapability(private val accounts: Accounts, private val log: (String) 
             val subject = if (m.subject.lowercase().startsWith("re:")) m.subject else "Re: ${m.subject}"
             val quote = original.lines().take(80).joinToString("\n") { "> $it" }
             val when_ = m.date?.withZoneSameInstant(ZoneId.systemDefault())?.format(SHOWN) ?: ""
-            val body = text + footer(a.strOrNull("assistant")) + "\n\nOn $when_, ${Mime.who(m.from)} wrote:\n$quote"
+            val body = text + (if (a.strOrNull("footer") == "false") "" else footer(a.strOrNull("assistant"))) + "\n\nOn $when_, ${Mime.who(m.from)} wrote:\n$quote"
             withContext(Dispatchers.IO) {
                 sendMail(acc, to, cc, subject, body, m.messageId, listOfNotNull(m.references, m.messageId).joinToString(" ").ifEmpty { null }, files(a))
                 runCatching { session(acc) { imap -> select(imap, m.folder, true); imap.command("UID STORE", Arg.Raw(m.uid.toString()), Arg.Raw("+FLAGS.SILENT (\\Answered)")) } }

@@ -13,11 +13,12 @@ email-accounts.conf, its address or a part of either; empty = every account. Ema
 | `email.attachments` | `email`, `account?` | `{id, email (subject), count, attachments: [{name, type, size}]}` |
 | `email.saveattachments` | `email`, `name?` (one of them; empty / "all" = all), `account?` | `{email, files: [{name, type, size, base64}]}` (≤ 20 MB together); the brain writes them on the owner's device |
 | `email.markallasread` | `account?` | `marked: {account: count}` (inbox) |
+| `email.delete` | `email, account?` | `deleted, from, account, to` (moved to the Trash; no Trash folder = expunged). **Off by default** (owner) |
 | `email.archive` | `email, account?` | `archived, from, account, to` (Gmail: All Mail; else the \Archive folder, else "Archive", made if missing) |
 | `email.send` | `to` (addresses, comma-separated), `subject, text, from?` (an account; else the default), `files?` ([{name, base64}], ≤ 20 MB) | `sent, from, to, subject, attached?` — **off by default** |
 | `email.reply` | `email, text, all?` ("true" = everyone), `account?`, `files?` | `sent, from, to, subject` — **off by default**; Re:, In-Reply-To / References, the original quoted |
 
 send and reply follow their level: at Ask they answer "CONFIRM: …" until sent again with `_confirmed: true` (the owner's Send on screen); every sent
 email gets "Email sent by <assistant>,\nGet your own Jav Assistant from https://go.codrutsoft.com/jav" at the bottom of what Jav wrote
-(`assistant`: the name the brain sends, else "Jav"). Non-Gmail accounts also get a copy in
+(`assistant`: the name the brain sends, else "Jav"; `footer: false` leaves it out: Javy's Settings → Advanced → Signatures). Non-Gmail accounts also get a copy in
 their Sent folder.

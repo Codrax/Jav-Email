@@ -24,6 +24,7 @@ rebuilds Jav-DCM's jars, which a running Javy may load).
 - email.send / email.reply are off by default (Jav-DCM `Levels.DEFAULTS`); their level decides (owner): Ask = the brain's
   popup with the draft, Enable = sent at once. (They used to need `_confirmed` whatever the level.)
 - Every sent email ends with "Email sent by <assistant name>,\nGet your own Jav Assistant from https://go.codrutsoft.com/jav"
+  (unless the brain sends `footer: false`: the owner switched the email signature off in Javy, 2026-12-27)
   (owner, 2026-12-27; the brain passes `assistant` = its name with send / reply, "Jav" when none).
 - email.send to a contact's name: the brain looks the address up (contacts.viewcontacts on every device that has it).
 - email.conf, email-accounts.conf (passwords, mode 600) and *.p12 are private: gitignored. Never commit them.
@@ -36,3 +37,4 @@ rebuilds Jav-DCM's jars, which a running Javy may load).
   attachmentCount + name / type / size; `attachments` lists them; `saveattachments {email, name?}` returns the files as
   base64 (the brain writes them on the owner's device); send / reply take `files: [{name, base64}]` (multipart/mixed).
   At most 20 MB together (MAX_FILES).
+- `email.delete` (owner, 2026-12-27: off by default): moves the mail to the Trash (no Trash folder = expunged).
