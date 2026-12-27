@@ -108,7 +108,7 @@ class EmailCapability(private val accounts: Accounts, private val log: (String) 
 
     private fun day(s: String?): LocalDate? = s?.trim()?.takeIf { it.isNotEmpty() }?.let {
         when (it.lowercase()) { "today" -> LocalDate.now(); "yesterday" -> LocalDate.now().minusDays(1)
-            else -> runCatching { LocalDate.parse(it.take(10)) }.getOrElse { throw ActionException("can't read the date \"$s\": use YYYY-MM-DD") } }
+            else -> runCatching { LocalDate.parse(it.take(10), java.time.format.DateTimeFormatter.ISO_LOCAL_DATE.withResolverStyle(java.time.format.ResolverStyle.LENIENT)) }.getOrElse { throw ActionException("can't read the date \"$s\": use YYYY-MM-DD") } }
     }
 
     private fun given(a: JsonObject, k: String) = a.strOrNull(k)?.trim()?.takeIf { it.isNotEmpty() && it.lowercase() != "none" }
