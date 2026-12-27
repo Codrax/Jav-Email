@@ -26,3 +26,8 @@ rebuilds Jav-DCM's jars, which a running Javy may load).
 - Every sent email ends with "\n\nEmail send with Jav Assistant" (the owner's words, kept as written).
 - email.send to a contact's name: the brain looks the address up (contacts.viewcontacts on every device that has it).
 - email.conf, email-accounts.conf (passwords, mode 600) and *.p12 are private: gitignored. Never commit them.
+- **Notifications** (owner: "push to the notification stack when something new happens … pick how often to check and
+  enable/disable this altogether for each module in the conf"): `[notifications] enabled=on|off, every=30s|5m|1h` in
+  email.conf (Jav-DCM `NotifySettings`, written into the file when missing); new mail (unread in the inbox since the last look; the first look only notes what is there), every 5 min by default, pushed with `DcmEngine.notify` into the
+  proxy's bucket (Jav-CAP), where the brains read them for recaps.
+

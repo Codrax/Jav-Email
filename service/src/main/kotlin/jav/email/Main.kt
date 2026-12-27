@@ -6,6 +6,7 @@ import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import jav.dcm.DcmConfigFile
 import jav.dcm.DcmEngine
+import jav.dcm.NotifySettings
 import jav.dcm.LogLevel
 import jav.dcm.debugui.DcmDebugScreen
 import jav.link.TlsIdentity
@@ -62,14 +63,18 @@ fun main(args: Array<String>) {
     opts["proxy"]?.let { p -> config = try { config.withProxyUrl(p) } catch (e: IllegalArgumentException) { println(e.message); exitProcess(2) } }
 
     lateinit var engine: DcmEngine
-    val caps = listOf(EmailCapability(accounts) { runCatching { engine.log(LogLevel.INFO, it) } })
+    val mail = EmailCapability(accounts) { runCatching { engine.log(LogLevel.INFO, it) } }
+    val caps = listOf(mail)
+    // New mail → the proxy's notification bucket (owner): [notifications] enabled / every in email.conf.
+    val notes = NotifySettings.load(confFile)
+    val extra = notes.section("New mail")
     // Rewritten when an action isn't in the file yet (owner: every action listed, commented with its default), keeping the values set.
     val listed = confFile.takeIf { it.isFile }?.readText().orEmpty()
-    val missing = caps.any { c -> c.actions.keys.any { "${c.id}.$it=" !in listed } }
-    if (created || missing || listOf("name", "listen", "proxy").any { it in opts }) DcmConfigFile.save(confFile, config, caps, ask = true)
+    val missing = caps.any { c -> c.actions.keys.any { "${c.id}.$it=" !in listed } } || "[notifications]" !in listed
+    if (created || missing || listOf("name", "listen", "proxy").any { it in opts }) DcmConfigFile.save(confFile, config, caps, ask = true, extra = extra)
     if ("pairing" in opts) { print(config.proxyEntry()); return }
     val identity = TlsIdentity.loadOrCreate(File(dir, "email-tls.p12"), "jav-email ${config.uuid}")
-    engine = DcmEngine(config, identity, "email", caps, saveConfig = { DcmConfigFile.save(confFile, it, caps, ask = true) })
+    engine = DcmEngine(config, identity, "email", caps, saveConfig = { DcmConfigFile.save(confFile, it, caps, ask = true, extra = NotifySettings.load(confFile).section("New mail")) })
     engine.askThroughClient = true   // "ask" actions are confirmed on the owner's screen by the brain
     if (created) {
         engine.log(LogLevel.INFO, "First start: made a new identity in $confFile")
@@ -86,6 +91,9 @@ fun main(args: Array<String>) {
         signInAll(accounts) { line -> engine.log(if ("FAILED" in line) LogLevel.WARN else LogLevel.INFO, line) }
     }
 
+    if (notes.enabled) kotlin.concurrent.thread(isDaemon = true, name = "email-notify") { watchMail(accounts, mail, engine, notes) }
+    else engine.log(LogLevel.INFO, "Notifications off ([notifications] in email.conf)")
+
     opts["render-png"]?.let { out ->
         Thread.sleep(3_000)
         val scene = androidx.compose.ui.ImageComposeScene(760, 1000, androidx.compose.ui.unit.Density(1f)) { DcmDebugScreen(engine) }
@@ -99,6 +107,31 @@ fun main(args: Array<String>) {
         }
         exitProcess(0)
     } else Thread.currentThread().join()
+}
+
+/**
+ * New mail as notifications (owner: "the email client … can push to the notification stack when something new happens").
+ * Every [NotifySettings.every] each account's unread inbox is looked at (read-only); mail that wasn't unread at the last
+ * look is pushed (the first look only notes what's there: what was unread at start isn't new).
+ */
+internal fun watchMail(accounts: Accounts, mail: EmailCapability, engine: DcmEngine, notes: NotifySettings) {
+    engine.log(LogLevel.INFO, "Notifications on: new mail checked every ${notes.every}")
+    val seen = mutableMapOf<String, MutableSet<Long>>()
+    while (true) {
+        accounts.reload()
+        for (a in accounts.all) {
+            val now = runCatching { mail.unreadInbox(a) }.onFailure { engine.log(LogLevel.DEBUG, "${a.id}: new mail check failed: ${it.message}") }.getOrNull() ?: continue
+            val known = seen[a.id]
+            if (known != null) for (m in now.filter { it.uid !in known }) {
+                val from = Mime.addresses(m.from).firstOrNull()?.let { (n, ad) -> n.ifEmpty { ad } } ?: m.from
+                engine.notify("email", "New email from $from", m.subject + if (accounts.all.size > 1) " (${a.id})" else "",
+                    key = m.messageId ?: "${a.id}:${m.uid}", at = m.date?.toInstant()?.toEpochMilli() ?: System.currentTimeMillis())
+                engine.log(LogLevel.INFO, "${a.id}: new email from $from")
+            }
+            seen.getOrPut(a.id) { mutableSetOf() }.apply { if (known == null) clear(); addAll(now.map { it.uid }) }
+        }
+        Thread.sleep(notes.everyMs)
+    }
 }
 
 /** One account's sign-in, reading (IMAP) and sending (SMTP): "ok · INBOX 1234 messages, 5 unread", else what failed. */

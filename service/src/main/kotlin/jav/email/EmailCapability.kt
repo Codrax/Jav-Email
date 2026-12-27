@@ -86,6 +86,12 @@ class EmailCapability(private val accounts: Accounts, private val log: (String) 
             .flatMap { it.drop(1) }.mapNotNull { it?.toString()?.toLongOrNull() }.sorted()
     }
 
+    /** The newest unread mail in [a]'s inbox (read-only: nothing is marked read), for the notifications. */
+    fun unreadInbox(a: Account, limit: Int = 20): List<Mail> = session(a) { imap ->
+        select(imap, "INBOX", false)
+        headers(imap, a, "INBOX", search(imap, listOf(Arg.Raw("UNSEEN"))).takeLast(limit))
+    }
+
     private fun headers(imap: Imap, a: Account, folder: String, uids: List<Long>): List<Mail> {
         if (uids.isEmpty()) return emptyList()
         val r = imap.command("UID FETCH", Arg.Raw(uids.joinToString(",")), Arg.Raw("(UID FLAGS INTERNALDATE $HEADER_FIELDS)"))
